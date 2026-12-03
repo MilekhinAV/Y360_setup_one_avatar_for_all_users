@@ -1,0 +1,12 @@
+.env
+.env.*
+*.csv
+*.log
+*.png
+*.jpg
+*.jpeg
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
