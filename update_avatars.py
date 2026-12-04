@@ -122,6 +122,40 @@ def load_avatar():
         return path, image
 
 
+def read_selected_users(path, original_rows):
+    """Use CSV only as a UID allowlist; retain original API metadata."""
+    original = {str(row["id"]): row for row in original_rows}
+    selected = []
+    seen = set()
+
+    try:
+        with path.open("r", encoding="utf-8-sig", newline="") as stream:
+            reader = csv.DictReader(stream, delimiter=";", strict=True)
+            fields = reader.fieldnames or []
+            if "id" not in fields or len(fields) != len(set(fields)):
+                raise AvatarError("CSV: отсутствует id или повторяются заголовки.")
+
+            for row in reader:
+                line = reader.line_num
+                if None in row or any(value is None for value in row.values()):
+                    raise AvatarError(f"CSV, строка {line}: неверное число столбцов.")
+
+                uid = row["id"].strip()
+                if not any(value.strip() for value in row.values()):
+                    continue
+                if not uid.isascii() or not uid.isdigit() or uid not in original:
+                    raise AvatarError(f"CSV, строка {line}: UID отсутствует в исходной выгрузке или повреждён.")
+                if uid in seen:
+                    raise AvatarError(f"CSV, строка {line}: повторный UID {uid}.")
+
+                seen.add(uid)
+                selected.append(original[uid])
+    except (OSError, UnicodeError, csv.Error) as error:
+        raise AvatarError(f"Не удалось прочитать CSV: {error}") from error
+
+    return selected
+
+
 def filter_users(rows):
     eligible = []
     skipped = []
@@ -551,7 +585,18 @@ def main():
         if input("Выберите действие: ").strip() != "1":
             return 0
 
-        eligible, skipped = filter_users(rows)
+        print("\nОткройте CSV и удалите строки сотрудников,")
+        print("которым не нужно обновлять аватар.")
+        print(f"Файл: {output}")
+        print("Сохраните CSV в UTF-8 с разделителем ';'.")
+        print("Не изменяйте UID (столбец id); в Excel импортируйте его как текст.")
+
+        if input("После сохранения нажмите Enter (0 — отмена): ").strip():
+            return 0
+
+        selected_rows = read_selected_users(output, rows)
+        print(f"Оставлено в CSV: {len(selected_rows)} из {len(rows)}")
+        eligible, skipped = filter_users(selected_rows)
 
         print(f"\nДоступно сотрудников: {len(eligible)}")
         print(f"Пропущено: {len(skipped)}")
@@ -602,6 +647,7 @@ def main():
         print("\n" + "=" * 55)
         print(f"Организация: {org}")
         print(f"Всего выгружено: {len(rows)}")
+        print(f"Оставлено в CSV: {len(selected_rows)}")
         print(f"Пропущено: {len(skipped)}")
         print(f"Будет обновлено: {len(selected)}")
         print(f"Изображение: {path}")
